@@ -1,0 +1,40 @@
+@startuml C4_Container
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Container Diagram for GraphRAG Application
+
+Person(user, "User", "Knowledge worker")
+
+System_Boundary(graphrag_system, "GraphRAG Application") {
+    Container(web_ui, "Web UI", "Streamlit", "Provides two-panel interface for document upload and chat interaction")
+
+    Container(app_services, "Application Services", "Python", "Orchestrates GraphRAG workflows, chat management, and document processing")
+
+    Container(domain_layer, "Domain Layer", "Python", "Contains core entities (Document, Entity, Relationship) and business logic")
+
+    Container(graph_service, "Graph Service", "Python + Neo4j Driver", "Manages knowledge graph operations, entity extraction, and graph queries")
+
+    Container(langgraph_engine, "LangGraph Workflow Engine", "Python + LangGraph", "Orchestrates stateful agent workflows for query routing and decomposition")
+
+    Container(llm_service, "LLM Service", "Python + LangChain", "Handles all OpenAI API interactions for embeddings and generation")
+}
+
+System_Ext(openai, "OpenAI API", "GPT-4 and Embeddings")
+System_Ext(neo4j, "Neo4j Database", "Graph storage with vector search")
+
+Rel(user, web_ui, "Interacts with", "HTTPS")
+
+Rel(web_ui, app_services, "Calls", "Python functions")
+Rel(app_services, domain_layer, "Uses", "Domain entities")
+Rel(app_services, langgraph_engine, "Executes workflows", "Python API")
+
+Rel(langgraph_engine, graph_service, "Retrieves context", "Python API")
+Rel(langgraph_engine, llm_service, "Generates responses", "Python API")
+
+Rel(graph_service, neo4j, "Reads/writes graph", "Bolt Protocol")
+Rel(llm_service, openai, "API calls", "REST/HTTPS")
+
+SHOW_LEGEND()
+@enduml

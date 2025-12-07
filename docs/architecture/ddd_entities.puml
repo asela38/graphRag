@@ -1,0 +1,240 @@
+@startuml DDD_Entities
+!theme plain
+skinparam linetype ortho
+
+title Domain-Driven Design - Entity and Value Object Model
+
+package "Domain Layer" {
+
+    package "Entities" {
+        class Document <<Entity>> {
+            - id: str
+            - filename: Optional[str]
+            - content: str
+            - source_type: SourceType
+            - chunk_count: int
+            - created_at: datetime
+            - metadata: Dict[str, Any]
+            --
+            + get_display_name(): str
+            + validate(): bool
+        }
+
+        class Entity <<Entity>> {
+            - id: str
+            - name: str
+            - entity_type: EntityType
+            - description: str
+            - embedding: Optional[List[float]]
+            - source_document_ids: List[str]
+            - confidence_score: float
+            - metadata: Dict[str, Any]
+            --
+            + merge_with(other: Entity): Entity
+            + add_source(document_id: str): void
+        }
+
+        class Chunk <<Entity>> {
+            - id: str
+            - content: str
+            - embedding: List[float]
+            - chunk_index: int
+            - parent_document_id: str
+            - token_count: int
+            - created_at: datetime
+            --
+            + calculate_token_count(): int
+        }
+
+        class ChatSession <<Aggregate Root>> {
+            - id: str
+            - messages: List[Message]
+            - created_at: datetime
+            - updated_at: datetime
+            - metadata: Dict[str, Any]
+            --
+            + add_message(message: Message): void
+            + get_recent_messages(count: int): List[Message]
+            + clear_history(): void
+        }
+
+        class Message <<Entity>> {
+            - id: str
+            - role: MessageRole
+            - content: str
+            - timestamp: datetime
+            - source_ids: List[str]
+            - metadata: Dict[str, Any]
+            --
+            + to_dict(): Dict[str, Any]
+        }
+    }
+
+    package "Value Objects" {
+        class GraphTriplet <<Value Object>> {
+            - entity1: str
+            - relationship_type: str
+            - entity2: str
+            - context: str
+            - confidence: float
+            --
+            + validate(): bool
+            + to_cypher_clause(): str
+        }
+
+        class Relationship <<Value Object>> {
+            - source_entity_id: str
+            - target_entity_id: str
+            - relationship_type: RelationType
+            - strength: float
+            - context: str
+            - bidirectional: bool
+            --
+            + inverse(): Relationship
+        }
+
+        class VectorEmbedding <<Value Object>> {
+            - vector: List[float]
+            - model: str
+            - dimension: int
+            --
+            + cosine_similarity(other: VectorEmbedding): float
+            + validate_dimension(): bool
+        }
+
+        class RetrievalContext <<Value Object>> {
+            - chunks: List[Chunk]
+            - entities: List[Entity]
+            - relationships: List[Relationship]
+            - relevance_scores: Dict[str, float]
+            - retrieval_method: RetrievalMethod
+            --
+            + merge_with(other: RetrievalContext): RetrievalContext
+            + get_sorted_by_relevance(): List[Any]
+            + to_prompt_string(): str
+        }
+    }
+
+    package "Enumerations" {
+        enum SourceType {
+            PDF
+            TEXT_FILE
+            CLIPBOARD
+            WEB
+        }
+
+        enum EntityType {
+            PERSON
+            ORGANIZATION
+            CONCEPT
+            EVENT
+            LOCATION
+            TECHNOLOGY
+            OTHER
+        }
+
+        enum RelationType {
+            RELATES_TO
+            MENTIONS
+            CAUSES
+            PART_OF
+            DEPENDS_ON
+            SIMILAR_TO
+            CONTRADICTS
+        }
+
+        enum MessageRole {
+            USER
+            ASSISTANT
+            SYSTEM
+        }
+
+        enum RetrievalMethod {
+            VECTOR_SEARCH
+            GRAPH_TRAVERSAL
+            KEYWORD_SEARCH
+            HYBRID
+        }
+    }
+
+    package "Repository Interfaces (ACL)" {
+        interface IGraphRepository <<Interface>> {
+            + save_document(document: Document): void
+            + save_entity(entity: Entity): void
+            + save_relationship(relationship: Relationship): void
+            + search_similar_chunks(embedding: VectorEmbedding, top_k: int): List[Tuple[Chunk, float]]
+            + search_similar_entities(embedding: VectorEmbedding, top_k: int): List[Tuple[Entity, float]]
+            + traverse_graph(entity_ids: List[str], max_depth: int): List[GraphPath]
+            + get_entity_by_name(name: str): Optional[Entity]
+            + get_relationships(entity_id: str): List[Relationship]
+            + delete_document(document_id: str): bool
+        }
+
+        interface ILLMService <<Interface>> {
+            + generate_response(messages: List[Message], context: Optional[str]): str
+            + generate_response_stream(messages: List[Message], context: Optional[str]): Iterator[str]
+            + generate_embedding(text: str): VectorEmbedding
+            + extract_entities(text: str): List[GraphTriplet]
+        }
+
+        interface IChatRepository <<Interface>> {
+            + save_session(session: ChatSession): void
+            + load_session(session_id: str): Optional[ChatSession]
+            + delete_session(session_id: str): bool
+        }
+    }
+}
+
+' Relationships between entities
+Document "1" *-- "0..*" Chunk : contains
+Document "1" -- "0..*" Entity : mentions
+Entity "0..*" -- "0..*" Entity : connected via
+Entity "1" *-- "1" VectorEmbedding : has
+Chunk "1" *-- "1" VectorEmbedding : has
+ChatSession "1" *-- "0..*" Message : contains
+Message "1" -- "0..*" Chunk : references
+
+' Value object usage
+Relationship ..> Entity : references
+GraphTriplet ..> Entity : describes
+RetrievalContext o-- Chunk
+RetrievalContext o-- Entity
+RetrievalContext o-- Relationship
+
+' Enum usage
+Document --> SourceType : uses
+Entity --> EntityType : uses
+Relationship --> RelationType : uses
+Message --> MessageRole : uses
+RetrievalContext --> RetrievalMethod : uses
+
+' Repository dependencies
+IGraphRepository ..> Document : manages
+IGraphRepository ..> Entity : manages
+IGraphRepository ..> Chunk : manages
+IGraphRepository ..> Relationship : manages
+ILLMService ..> Message : generates
+ILLMService ..> VectorEmbedding : creates
+ILLMService ..> GraphTriplet : extracts
+IChatRepository ..> ChatSession : manages
+
+note right of IGraphRepository
+  Anti-Corruption Layer:
+  Protects domain from
+  infrastructure changes.
+  Enables testing with mocks.
+end note
+
+note right of GraphTriplet
+  Immutable Value Object:
+  Represents entity-relation-entity
+  triplet extracted from text.
+end note
+
+note right of ChatSession
+  Aggregate Root:
+  Controls access to Messages.
+  Enforces consistency rules.
+end note
+
+@enduml

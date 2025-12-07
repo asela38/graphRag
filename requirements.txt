@@ -1,0 +1,65 @@
+# Core GraphRAG Dependencies
+langchain==0.3.14
+langchain-community==0.3.14
+langchain-openai==0.2.14
+langgraph==0.2.45
+
+# Graph Database
+neo4j==5.27.0
+langchain-neo4j==0.4.0
+
+# OpenAI
+openai==1.59.7
+
+# Document Processing
+PyPDF2==3.0.1
+python-docx==1.1.2
+unstructured==0.16.13
+
+# UI Framework
+streamlit==1.41.1
+
+# Utilities
+python-dotenv==1.0.1
+pydantic==2.10.5
+pydantic-settings==2.7.1
+
+# Data Handling
+numpy==1.26.4
+pandas==2.2.3
+
+# Type Hints
+typing-extensions==4.12.2
+
+# Async Support
+aiohttp==3.11.11
+asyncio==3.4.3
+
+# Logging
+loguru==0.7.3
+
+# Testing
+pytest==8.3.4
+pytest-asyncio==0.24.0
+pytest-mock==3.14.0
+
+# Evaluation (RAG Quality Metrics)
+ragas==0.2.15
+
+# Graph Algorithms (Optional)
+networkx==3.4.2
+
+# Embeddings (Alternative/Backup)
+sentence-transformers==3.3.1
+
+# Monitoring & Observability
+langsmith==0.2.11
+
+# Development Tools
+black==24.10.0
+ruff==0.8.6
+mypy==1.14.1
+
+# Jupyter (for development/experimentation)
+jupyter==1.1.1
+ipykernel==6.29.5

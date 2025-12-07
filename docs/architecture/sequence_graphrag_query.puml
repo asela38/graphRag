@@ -1,0 +1,120 @@
+@startuml GraphRAG_Query_Sequence
+!theme plain
+skinparam sequenceMessageAlign center
+title GraphRAG Query Processing with LangGraph Workflow
+
+actor User
+participant "Streamlit UI" as UI
+participant "ChatService" as ChatSvc
+participant "GraphRAGService" as RAGSvc
+participant "LangGraphWorkflow" as LangGraph
+box "LangGraph Nodes" #LightBlue
+    participant "RouterNode" as Router
+    participant "EntityExtractorNode" as EntityNode
+    participant "GraphRetrieverNode" as GraphRet
+    participant "VectorRetrieverNode" as VectorRet
+    participant "ContextOrganizerNode" as Organizer
+    participant "GeneratorNode" as Generator
+end box
+participant "Neo4jRepository" as Neo4j
+participant "OpenAI API" as OpenAI
+
+User -> UI: Enter question: "How are concepts X and Y related?"
+activate UI
+
+UI -> ChatSvc: send_message(question, chat_history)
+activate ChatSvc
+
+ChatSvc -> RAGSvc: query_with_graph(question, chat_history)
+activate RAGSvc
+
+RAGSvc -> LangGraph: execute_workflow(question, chat_history)
+activate LangGraph
+
+== Routing Phase ==
+LangGraph -> Router: route_query(state)
+activate Router
+Router -> Router: classify_intent(question)\n- factual\n- analytical\n- multi-hop
+Router -> Router: assess_complexity()
+Router --> LangGraph: state.update({route: "graph_enhanced", complex: True})
+deactivate Router
+
+== Entity Extraction Phase ==
+LangGraph -> EntityNode: extract_entities(state)
+activate EntityNode
+EntityNode -> OpenAI: POST /chat/completions\n{prompt: "Extract entities from: '{question}'"}
+activate OpenAI
+OpenAI --> EntityNode: JSON{entities: ["X", "Y"]}
+deactivate OpenAI
+EntityNode --> LangGraph: state.update({extracted_entities: ["X", "Y"]})
+deactivate EntityNode
+
+== Parallel Retrieval Phase ==
+par Graph Retrieval
+    LangGraph -> GraphRet: retrieve_from_graph(state)
+    activate GraphRet
+    GraphRet -> Neo4j: MATCH (e1:Entity {name: "X"})-[r*1..2]-(e2:Entity {name: "Y"})\nRETURN path, relationships
+    activate Neo4j
+    Neo4j --> GraphRet: List[paths_with_relationships]
+    deactivate Neo4j
+    GraphRet -> GraphRet: extract_context_from_paths()
+    GraphRet --> LangGraph: state.update({graph_context: [...]})
+    deactivate GraphRet
+else Vector Retrieval
+    LangGraph -> VectorRet: retrieve_from_vectors(state)
+    activate VectorRet
+    VectorRet -> OpenAI: POST /embeddings\n{input: question}
+    activate OpenAI
+    OpenAI --> VectorRet: query_embedding[1536]
+    deactivate OpenAI
+    VectorRet -> Neo4j: CALL db.index.vector.queryNodes(\n  'chunk_embeddings',\n  5,\n  query_embedding\n) YIELD node, score
+    activate Neo4j
+    Neo4j --> VectorRet: List[chunks_with_scores]
+    deactivate Neo4j
+    VectorRet --> LangGraph: state.update({vector_context: [...]})
+    deactivate VectorRet
+end
+
+== Context Organization Phase ==
+LangGraph -> Organizer: organize_context(state)
+activate Organizer
+Organizer -> Organizer: reciprocal_rank_fusion(\n  graph_context,\n  vector_context\n)
+Organizer -> Organizer: deduplicate_and_rank()
+Organizer -> Organizer: apply_relevance_threshold(0.6)
+Organizer -> Organizer: limit_to_token_budget(4000)
+Organizer --> LangGraph: state.update({merged_context: "...", source_ids: [...]})
+deactivate Organizer
+
+== Generation Phase ==
+LangGraph -> Generator: generate_response(state)
+activate Generator
+Generator -> Generator: build_augmented_prompt(\n  system_prompt,\n  merged_context,\n  chat_history,\n  question\n)
+Generator -> OpenAI: POST /chat/completions (stream=True)\n{model: "gpt-4-turbo",\n messages: [...],\n temperature: 0.7}
+activate OpenAI
+loop Stream response chunks
+    OpenAI --> Generator: chunk
+    Generator --> LangGraph: yield chunk
+    LangGraph --> RAGSvc: yield chunk
+    RAGSvc --> ChatSvc: yield chunk
+    ChatSvc --> UI: yield chunk
+    UI --> User: Display chunk (incremental)
+end
+OpenAI --> Generator: [DONE]
+deactivate OpenAI
+Generator --> LangGraph: state.update({response: full_response})
+deactivate Generator
+
+LangGraph --> RAGSvc: final_state{response, source_ids}
+deactivate LangGraph
+
+RAGSvc --> ChatSvc: (response, source_ids)
+deactivate RAGSvc
+
+ChatSvc -> ChatSvc: save_to_history(question, response, source_ids)
+ChatSvc --> UI: Message(response, source_ids)
+deactivate ChatSvc
+
+UI --> User: Display complete response\nwith source attribution
+deactivate UI
+
+@enduml

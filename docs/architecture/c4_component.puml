@@ -1,0 +1,63 @@
+@startuml C4_Component
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Component Diagram - Application Services Layer
+
+Container(web_ui, "Web UI", "Streamlit")
+
+Container_Boundary(app_services, "Application Services") {
+    Component(graphrag_service, "GraphRAG Service", "Python Class", "Orchestrates the complete GraphRAG pipeline")
+    Component(chat_service, "Chat Service", "Python Class", "Manages chat sessions and conversation history")
+    Component(document_service, "Document Service", "Python Class", "Handles document ingestion and validation")
+}
+
+Container_Boundary(domain, "Domain Layer") {
+    Component(document_entity, "Document Entity", "Python Class", "Represents uploaded documents")
+    Component(entity_entity, "Entity Entity", "Python Class", "Represents extracted graph entities")
+    Component(relationship_vo, "Relationship Value Object", "Python Class", "Represents entity relationships")
+    Component(graph_triplet_vo, "GraphTriplet VO", "Python Class", "Entity-Relation-Entity triplet")
+    Component(graph_repo_interface, "IGraphRepository", "Interface", "Anti-corruption layer for graph ops")
+}
+
+Container_Boundary(infrastructure, "Infrastructure Layer") {
+    Component(neo4j_repository, "Neo4jGraphRepository", "Python Class", "Implements graph storage with Neo4j")
+    Component(openai_service, "OpenAIService", "Python Class", "Wraps OpenAI API calls")
+    Component(entity_extractor, "EntityExtractorService", "Python Class", "LLM-powered entity extraction")
+    Component(embedding_service, "EmbeddingService", "Python Class", "Generates vector embeddings")
+    Component(document_loader, "DocumentLoader", "Python Class", "Loads and chunks documents")
+    Component(langgraph_workflow, "LangGraphWorkflow", "Python Class", "Defines agent state graph")
+}
+
+System_Ext(neo4j, "Neo4j Database")
+System_Ext(openai, "OpenAI API")
+
+' UI to Services
+Rel(web_ui, graphrag_service, "Queries documents", "Python call")
+Rel(web_ui, chat_service, "Manages chat", "Python call")
+Rel(web_ui, document_service, "Uploads documents", "Python call")
+
+' Services to Domain
+Rel(graphrag_service, graph_repo_interface, "Uses", "Interface")
+Rel(document_service, document_entity, "Creates", "Instantiation")
+Rel(entity_extractor, entity_entity, "Creates", "Instantiation")
+Rel(entity_extractor, graph_triplet_vo, "Creates", "Instantiation")
+
+' Services to Infrastructure
+Rel(graphrag_service, langgraph_workflow, "Executes", "Python call")
+Rel(document_service, document_loader, "Uses", "Python call")
+Rel(langgraph_workflow, neo4j_repository, "Retrieves from graph", "Python call")
+Rel(langgraph_workflow, openai_service, "Generates responses", "Python call")
+Rel(langgraph_workflow, entity_extractor, "Extracts entities", "Python call")
+
+' Infrastructure to External
+Rel(neo4j_repository, neo4j, "Cypher queries", "Bolt")
+Rel(openai_service, openai, "API requests", "HTTPS")
+Rel(embedding_service, openai, "Embedding requests", "HTTPS")
+
+' Domain dependencies
+Rel(graph_repo_interface, neo4j_repository, "Implemented by", "Dependency injection")
+
+SHOW_LEGEND()
+@enduml

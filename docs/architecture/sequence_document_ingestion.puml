@@ -1,0 +1,87 @@
+@startuml Document_Ingestion_Sequence
+!theme plain
+skinparam sequenceMessageAlign center
+title GraphRAG Document Ingestion Workflow
+
+actor User
+participant "Streamlit UI" as UI
+participant "DocumentService" as DocSvc
+participant "DocumentLoader" as Loader
+participant "TextSplitter" as Splitter
+participant "EmbeddingService" as EmbedSvc
+participant "EntityExtractor" as EntityExt
+participant "Neo4jRepository" as Neo4j
+participant "OpenAI API" as OpenAI
+
+User -> UI: Upload PDF/TXT document
+activate UI
+
+UI -> DocSvc: process_document(file_bytes, filename)
+activate DocSvc
+
+DocSvc -> Loader: load_from_pdf(file_bytes, filename)
+activate Loader
+Loader -> Loader: validate_file_size()
+Loader -> Loader: extract_text_from_pdf()
+Loader --> DocSvc: raw_text
+deactivate Loader
+
+DocSvc -> Splitter: split_text(raw_text, chunk_size=1000, overlap=200)
+activate Splitter
+Splitter -> Splitter: recursive_character_split()
+Splitter --> DocSvc: List[chunks]
+deactivate Splitter
+
+loop For each chunk
+    DocSvc -> EmbedSvc: generate_embedding(chunk.content)
+    activate EmbedSvc
+    EmbedSvc -> OpenAI: POST /embeddings\n{model: "text-embedding-3-small", input: chunk}
+    activate OpenAI
+    OpenAI --> EmbedSvc: vector[1536]
+    deactivate OpenAI
+    EmbedSvc --> DocSvc: embedding
+    deactivate EmbedSvc
+
+    DocSvc -> EntityExt: extract_entities(chunk.content)
+    activate EntityExt
+    EntityExt -> OpenAI: POST /chat/completions\n{model: "gpt-4", prompt: entity_extraction_prompt}
+    activate OpenAI
+    OpenAI --> EntityExt: JSON{entities: [...], relationships: [...]}
+    deactivate OpenAI
+    EntityExt -> EntityExt: parse_json_response()
+    EntityExt --> DocSvc: List[EntityTriplet]
+    deactivate EntityExt
+end
+
+DocSvc -> Neo4j: begin_transaction()
+activate Neo4j
+
+loop For each chunk
+    DocSvc -> Neo4j: CREATE (c:Chunk {id, content, embedding, ...})
+    Neo4j --> DocSvc: chunk_node_created
+end
+
+loop For each entity triplet
+    DocSvc -> Neo4j: MERGE (e1:Entity {name, type, description})\nMERGE (e2:Entity {name, type, description})\nMERGE (e1)-[r:RELATION_TYPE {context}]->(e2)
+    Neo4j --> DocSvc: entities_and_relationships_created
+end
+
+loop For each entity-chunk link
+    DocSvc -> Neo4j: MATCH (e:Entity), (c:Chunk)\nWHERE e.name = entity AND c.id = chunk_id\nMERGE (e)-[:MENTIONED_IN]->(c)
+    Neo4j --> DocSvc: link_created
+end
+
+DocSvc -> Neo4j: CREATE (d:Document {id, filename, chunk_count, ...})\nMATCH (c:Chunk) WHERE c.parent_id = document_id\nMERGE (c)-[:PART_OF]->(d)
+Neo4j --> DocSvc: document_node_created
+
+DocSvc -> Neo4j: commit_transaction()
+Neo4j --> DocSvc: transaction_committed
+deactivate Neo4j
+
+DocSvc --> UI: DocumentEntity(id, filename, chunk_count, ...)
+deactivate DocSvc
+
+UI --> User: Display "Document uploaded successfully!\n{chunk_count} chunks, {entity_count} entities extracted"
+deactivate UI
+
+@enduml

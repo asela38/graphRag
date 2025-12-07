@@ -1,0 +1,20 @@
+@startuml C4_System_Context
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Context.puml
+
+LAYOUT_WITH_LEGEND()
+
+title System Context Diagram for GraphRAG Application
+
+Person(user, "User", "Knowledge worker who needs to query documents using natural language")
+
+System(graphrag_system, "GraphRAG Application", "Enables users to upload documents and ask questions using graph-enhanced retrieval and AI-powered responses")
+
+System_Ext(openai, "OpenAI API", "Provides GPT-4 for text generation and embeddings for semantic search")
+System_Ext(neo4j, "Neo4j Graph Database", "Stores knowledge graph with entities, relationships, and vector embeddings")
+
+Rel(user, graphrag_system, "Uploads documents and asks questions", "HTTPS")
+Rel(graphrag_system, openai, "Generates embeddings and answers", "REST API")
+Rel(graphrag_system, neo4j, "Stores and queries knowledge graph", "Bolt Protocol")
+
+SHOW_LEGEND()
+@enduml
